@@ -1,0 +1,32 @@
+[
+  {
+    "id": "EXAMPLE-TOKEN-1",
+    "symbol": "EXMP",
+    "source": "Binance Launchpad",
+    "network": "ETH",
+    "contract_address": "0x0000000000000000000000000000000000000000",
+    "start_ts": 0,
+    "url": "https://www.binance.com/en/launchpad",
+    "note": "Example TGE watch item - Binance Launchpad"
+  },
+  {
+    "id": "EXAMPLE-TOKEN-2",
+    "symbol": "TEST",
+    "source": "Coinlist",
+    "network": "SOL",
+    "contract_address": "SampleSolanaAddress11111111111111111111111",
+    "start_ts": 0,
+    "url": "https://coinlist.co/",
+    "note": "Example TGE watch item - CoinList"
+  },
+  {
+    "id": "EXAMPLE-TOKEN-3",
+    "symbol": "DEMO",
+    "source": "DexScreener",
+    "network": "BASE",
+    "contract_address": "0x1111111111111111111111111111111111111111",
+    "start_ts": 0,
+    "url": "https://dexscreener.com/",
+    "note": "Example TGE watch item - DEX Launch"
+  }
+]

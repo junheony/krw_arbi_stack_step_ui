@@ -1,0 +1,104 @@
+# ========================================
+# Risk Management Configuration Example
+# ========================================
+# Copy this file to risk.yaml and adjust to your risk tolerance
+
+risk:
+  # Maximum percentage of portfolio to risk on all positions
+  portfolio_risk_cap_pct: 15
+
+  # Maximum percentage of portfolio for a single trade
+  single_trade_cap_pct: 5
+
+  # Maximum leverage multiplier
+  max_leverage_x: 2
+
+  # Stop loss percentage (if price drops by this amount, exit)
+  stop_loss_pct: 10
+
+  # Take profit percentage (if price rises by this amount, take profit)
+  take_profit_pct: 20
+
+  # Travel Rule compliance (Korean financial regulations)
+  travel_rule:
+    # Enable travel rule checks
+    on: true
+
+    # Maximum single transaction without documentation (KRW)
+    # Korean regulation: under 1,000,000 KRW doesn't require documentation
+    per_tx_krw_cap: 990000
+
+    # Minimum interval between transactions (seconds)
+    # Prevents rapid succession that might trigger fraud detection
+    min_interval_sec: 60
+
+    # Daily transaction limit (KRW)
+    daily_cap_krw: 10000000
+
+  # Slippage tolerance
+  slippage:
+    # Maximum acceptable slippage percentage
+    max_pct: 2.0
+
+    # If slippage exceeds this, reject order
+    reject_threshold_pct: 5.0
+
+  # Gas price limits (Gwei)
+  gas_limits:
+    ETH:
+      max_gwei: 100
+      warning_gwei: 50
+    ARB:
+      max_gwei: 1.0
+      warning_gwei: 0.5
+    BASE:
+      max_gwei: 1.0
+      warning_gwei: 0.5
+    BSC:
+      max_gwei: 10
+      warning_gwei: 5
+
+  # Orderbook depth requirements
+  orderbook:
+    # Minimum liquidity required (KRW)
+    min_liquidity_krw: 10000000
+
+    # Maximum spread percentage
+    max_spread_pct: 1.0
+
+  # Time-based restrictions
+  timing:
+    # Avoid trading during these hours (24-hour format, Korean time)
+    blackout_hours: []  # Example: [0, 1, 2, 3]  # Midnight to 4 AM
+
+    # Minimum time after listing to start trading (seconds)
+    listing_delay_sec: 300  # 5 minutes
+
+    # Maximum time to hold position (seconds)
+    max_hold_time_sec: 3600  # 1 hour
+
+# Circuit breakers
+circuit_breakers:
+  # Pause trading if daily loss exceeds this percentage
+  daily_loss_threshold_pct: 10
+
+  # Pause trading if consecutive losses reach this count
+  consecutive_loss_limit: 3
+
+  # Automatic cooldown period after circuit breaker triggers (seconds)
+  cooldown_sec: 3600  # 1 hour
+
+  # Resume trading if market conditions improve
+  auto_resume: false
+
+# Alerts
+alerts:
+  # Send alert if profit/loss exceeds these thresholds
+  profit_threshold_pct: 10
+  loss_threshold_pct: 5
+
+  # Alert on unusual market conditions
+  volatility_threshold_pct: 20
+
+  # Alert on low liquidity
+  liquidity_alert: true

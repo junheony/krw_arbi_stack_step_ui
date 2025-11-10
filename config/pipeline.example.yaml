@@ -1,0 +1,48 @@
+# ========================================
+# Pipeline Configuration Example
+# ========================================
+# Copy this file to pipeline.yaml and customize for your trading strategy
+# This file is automatically updated by the prediction engine
+
+# Trading route type
+# Options: CEX_TO_CEX, DEX_TO_CEX, PREPO_CEX
+route: CEX_TO_CEX
+
+# Target cryptocurrency symbol
+symbol: BTC
+
+# Dry run mode (no actual trades)
+dry_run: true
+
+# Risk configuration file path
+risk_config: config/risk.yaml
+
+# Target exchanges
+target_cex: UPBIT
+upbit:
+  market_krw: KRW-BTC
+
+bithumb:
+  market_krw: BTC_KRW
+
+# Bridge configuration
+bridge:
+  needs_bridge: false
+  preferred_network: ETH
+  time_budget_ms: 900000  # 15 minutes
+  candidates:
+    - name: CEX_withdraw
+      fee: 2.0
+      eta_ms: 120000  # 2 minutes
+  notes:
+    - "네이티브 ERC20 미지원 시 브릿지 필요 가능성"
+
+# Prediction summary (auto-generated)
+summary:
+  network: ETH
+  speed: medium  # fast, medium, slow
+  has_dex: false
+  has_tge: false
+  dex_candidates: []
+  tge_terms: []
+  notes: []

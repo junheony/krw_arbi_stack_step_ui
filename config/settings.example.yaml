@@ -1,0 +1,63 @@
+# ========================================
+# Application Settings Example
+# ========================================
+# Copy this file to settings.yaml and customize
+
+# Dry run mode (prevents actual trading)
+dry_run: true
+
+# General settings
+general:
+  # Primary market to trade
+  market: KRW-BTC
+
+  # Refresh interval for market data (seconds)
+  refresh_interval: 2
+
+  # Maximum retry attempts for API calls
+  max_retries: 3
+
+  # Request timeout (seconds)
+  timeout: 30
+
+# Exchange API settings
+exchanges:
+  upbit:
+    enabled: true
+    rate_limit_per_sec: 10
+
+  bithumb:
+    enabled: false
+    rate_limit_per_sec: 5
+
+# Monitoring settings
+monitoring:
+  # Enable auto-monitoring
+  auto_enabled: false
+
+  # Monitor interval (seconds)
+  interval_sec: 30
+
+  # Premium threshold to trigger alerts (%)
+  premium_threshold_pct: 5.0
+
+# Notification settings
+notifications:
+  telegram:
+    enabled: false
+    # Set via environment variable: TELEGRAM_BOT_TOKEN
+    # Set via environment variable: TELEGRAM_CHAT_ID
+
+  discord:
+    enabled: false
+    # Set via environment variable: DISCORD_WEBHOOK_URL
+
+  email:
+    enabled: false
+
+# Logging settings
+logging:
+  level: INFO  # DEBUG, INFO, WARNING, ERROR
+  file: backend.log
+  max_size_mb: 100
+  backup_count: 5

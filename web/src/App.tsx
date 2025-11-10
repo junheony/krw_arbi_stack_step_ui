@@ -1,87 +1,28 @@
-"use client";
-import React, { useEffect, useState, useRef } from "react";
+import React from 'react';
+import { Badge, type BadgeProps } from './components/common/Badge';
+import { Card } from './components/common/Card';
+import { LogTone, LogEntry } from './types';
+import { formatNumber as fmtNum, formatPercent as fmtPct, formatTime as fmt } from './utils/formatters';
+import { getToneColors, ToneType } from './utils/colors';
 
-const chains = ['ETH','SOL','ARB','BASE','BSC','KLAYTN'];
-const STEPS = [
-  {key:'WATCH',label:'1) Sources Live'},
-  {key:'PREPO',label:'2) Preposition Buy'},
-  {key:'BRIDGE',label:'3) Bridge/Withdraw'},
-  {key:'DEPOSIT',label:'4) Deposit'},
-  {key:'LADDER',label:'5) Ladder Selling'},
-  {key:'DONE',label:'6) Done'},
-];
+// Wrapper function for backward compatibility
+const toneColor = (tone: ToneType) => getToneColors(tone);
 
-type LogTone = 'info' | 'warn' | 'error' | 'success';
-interface LogEntry { ts: number; text: string; tone: LogTone; }
-
-// 유틸리티 함수
-const fmt = (ts?: number) => ts ? new Date(ts*1000).toLocaleTimeString() : '-';
-const fmtNum = (val?: number, decimals = 2) => {
-  if (val === null || val === undefined || Number.isNaN(val)) return '-';
-  if (Math.abs(val) >= 1000) {
-    return val.toLocaleString(undefined, {maximumFractionDigits: decimals});
-  }
-  return val.toFixed(decimals);
-};
-const fmtPct = (val?: number, decimals = 2) => {
-  if (val === null || val === undefined || Number.isNaN(val)) return '-';
-  return `${(val * 100).toFixed(decimals)}%`;
-};
-
-const toneColor = (t: string) => ({
-  bg: t==='ok' ? '#e8faf0'
-    : t==='warn' ? '#fff7cc'
-    : t==='danger' ? '#fee2e2'
-    : t==='info' ? '#e6f0ff'
-    : '#f3f4f6',
-  fg: t==='ok' ? '#0f5132'
-    : t==='warn' ? '#7a5c00'
-    : t==='danger' ? '#7f1d1d'
-    : t==='info' ? '#0f4aa6'
-    : '#111827'
-});
-
-// 공통 컴포넌트
-interface BadgeProps {
-  text: string;
-  tone?: 'ok' | 'warn' | 'danger' | 'info' | 'default';
+// GasPrice component (inline for now)
+interface GasPriceProps {
+  chain: string;
+  price: number;
 }
-
-const Badge: React.FC<BadgeProps> = ({text, tone='default'}) => {
-  const {bg, fg} = toneColor(tone);
-  return (
-    <span style={{
-      background: bg,
-      color: fg,
-      borderRadius: 999,
-      padding: '4px 10px',
-      fontSize: 12,
-      fontWeight: 600
-    }}>
-      {text}
-    </span>
-  );
+const GasPrice: React.FC<GasPriceProps> = ({ chain, price }) => {
+  if (price === null || price === undefined) return null;
+  const isHigh = (chain === 'ETH' && price > 35) ||
+                 (chain === 'ARB' && price > 0.3) ||
+                 (chain === 'BASE' && price > 0.2) ||
+                 (chain === 'BSC' && price > 5);
+  return <Badge text={`${chain} Gas: ${price.toFixed(1)} Gwei`} tone={isHigh ? 'danger' : 'ok'} />;
 };
 
-interface CardProps {
-  title: string;
-  right?: React.ReactNode;
-  children: React.ReactNode;
-}
-
-const Card: React.FC<CardProps> = ({title, right=null, children}) => (
-  <div style={{background:'#fff', border:'1px solid #eee',
-               borderRadius:16, padding:16}}>
-    <div style={{display:'flex', justifyContent:'space-between',
-                 alignItems:'center', marginBottom:10}}>
-      <div style={{fontWeight:700}}>{title}</div>
-      {right}
-    </div>
-    {children}
-  </div>
-);
-
-// 브릿지 통계 컴포넌트
+// BridgeStats component (inline for now)
 interface BridgeStatsProps {
   stats: {
     reliability_24h: number;
@@ -95,21 +36,21 @@ interface BridgeStatsProps {
     }>;
   };
 }
-
-const BridgeStats: React.FC<BridgeStatsProps> = ({stats}) => {
+const BridgeStats: React.FC<BridgeStatsProps> = ({ stats }) => {
   if (!stats) return null;
   return (
-    <div style={{fontSize:12,color:'#666',marginTop:8,background:'#fafafa',padding:8,borderRadius:6}}>
-      <div style={{marginBottom:4,fontWeight:600}}>최근 통계</div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+    <div style={{fontSize:11, color:'#6b7280', marginTop:8, background:'#f9fafb', padding:8, borderRadius:8}}>
+      <div style={{marginBottom:4, fontWeight:600}}>최근 통계</div>
+      <div style={{display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:8}}>
         <div>24시간 신뢰도: {(stats.reliability_24h * 100).toFixed(1)}%</div>
         <div>1시간 신뢰도: {(stats.reliability_1h * 100).toFixed(1)}%</div>
         <div>평균 소요: {stats.avg_duration_min}분</div>
       </div>
-      <div style={{marginTop:4,fontSize:11}}>
-        {stats.recent_events?.map((e,i) => (
-          <div key={i} style={{color: e.status === 'success' ? '#0f5132' : '#7f1d1d'}}>
-            {e.time} - {e.status}{e.error ? `: ${e.error}` : ''} ({e.duration}s)
+      <div style={{marginTop:4, fontSize:10}}>
+        {stats.recent_events?.map((e, i) => (
+          <div key={i} style={{color: e.status === 'success' ? '#166534' : '#991b1b'}}>
+            {e.time} - {e.status}
+            {e.error ? `: ${e.error}` : ''} ({e.duration}s)
           </div>
         ))}
       </div>
@@ -117,95 +58,59 @@ const BridgeStats: React.FC<BridgeStatsProps> = ({stats}) => {
   );
 };
 
-// 가스비 표시 컴포넌트
-interface GasPriceProps {
-  chain: string;
-  price: number;
-}
+const STEPS = [
+  {key:'WATCH',label:'1) Sources Live'},
+  {key:'PREPO',label:'2) Preposition Buy'},
+  {key:'BRIDGE',label:'3) Bridge/Withdraw'},
+  {key:'DEPOSIT',label:'4) Deposit'},
+  {key:'LADDER',label:'5) Ladder Selling'},
+  {key:'DONE',label:'6) Done'},
+];
 
-const GasPrice: React.FC<GasPriceProps> = ({chain, price}) => {
-  if (price === null || price === undefined) return null;
-  const isHigh = {
-    'ETH': price > 35,
-    'ARB': price > 0.3,
-    'BASE': price > 0.2,
-    'BSC': price > 5
-  }[chain] || false;
-  
-  return (
-    <Badge 
-      text={`${chain} Gas: ${price.toFixed(1)} Gwei`}
-      tone={isHigh ? 'danger' : 'ok'}
-    />
-  );
-};
-
-// WebSocket 훅
-const useWebSocket = (url: string, onMessage: (data: any) => void) => {
-  const ws = useRef<WebSocket | null>(null);
-
-  useEffect(() => {
-    const connect = () => {
-      const socket = new WebSocket(url);
-      
-      socket.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        onMessage(data);
-      };
-      
-      socket.onclose = () => {
-        setTimeout(connect, 1000);  // 재연결 시도
-      };
-      
-      ws.current = socket;
-    };
-    
-    connect();
-    return () => ws.current?.close();
-  }, [url, onMessage]);
-};
+const chains = ['ETH','SOL','ARB','BASE','BSC','KLAYTN'];
 
 export default function App() {
-  const [baseUrl,setBaseUrl] = useState('http://localhost:8000');
-  const [symbol,setSymbol] = useState('FF');
-  const [status,setStatus] = useState<any>(null);
-  const [logs,setLogs] = useState<LogEntry[]>([]);
-  const [noticeUrl,setNoticeUrl] = useState('');
-  const [srcChain,setSrcChain] = useState('ETH'); 
-  const [dstChain,setDstChain] = useState('ETH');
-  const [token,setToken] = useState('USDT'); 
-  const [gasOK,setGasOK] = useState(true);
-  const [bridgeMode, setBridgeMode] = useState("auto");
-  const [bridgeSel, setBridgeSel] = useState<string|undefined>(undefined);
-  const [bridgeCands, setBridgeCands] = useState<any[]>([]);
-  const [gasPrices, setGasPrices] = useState<Record<string, number>>({});
-  const [bridgeStats, setBridgeStats] = useState<Record<string, any>>({});
-  const [predictionSummary, setPredictionSummary] = useState<any>(null);
-  const [dexOps, setDexOps] = useState<any[]>([]);
-  const [historyItems, setHistoryItems] = useState<any[]>([]);
-  const [tgeStatus, setTgeStatus] = useState<any>({alerts:[], last_sync: null});
-  const [tgeAlerts, setTgeAlerts] = useState<any[]>([]);
-  const [bridgeMeta, setBridgeMeta] = useState<any|null>(null);
+  const [baseUrl,setBaseUrl] = React.useState('http://localhost:8000');
+  const [symbol,setSymbol] = React.useState('FF');
+  const [status,setStatus] = React.useState<any>(null);
+  const [logs,setLogs] = React.useState<LogEntry[]>([]);
+  const [noticeUrl,setNoticeUrl] = React.useState('');
+  const [srcChain,setSrcChain] = React.useState('ETH');
+  const [dstChain,setDstChain] = React.useState('ETH');
+  const [token,setToken] = React.useState('USDT');
+  const [gasOK,setGasOK] = React.useState(true);
+  const [bridgeMode, setBridgeMode] = React.useState("auto");
+  const [bridgeSel, setBridgeSel] = React.useState<string|undefined>(undefined);
+  const [bridgeCands, setBridgeCands] = React.useState<any[]>([]);
+  const [gasPrices, setGasPrices] = React.useState<Record<string, number>>({});
+  const [bridgeStats, setBridgeStats] = React.useState<Record<string, any>>({});
+  const [predictionSummary, setPredictionSummary] = React.useState<any>(null);
+  const [dexOps, setDexOps] = React.useState<any[]>([]);
+  const [historyItems, setHistoryItems] = React.useState<any[]>([]);
+  const [tgeStatus, setTgeStatus] = React.useState<any>({alerts:[], last_sync: null});
+  const [tgeAlerts, setTgeAlerts] = React.useState<any[]>([]);
+  const [bridgeMeta, setBridgeMeta] = React.useState<any|null>(null);
   const defaultWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
-  const [isMobile, setIsMobile] = useState<boolean>(defaultWidth < 960 && defaultWidth > 0);
-  const [isWide, setIsWide] = useState<boolean>(defaultWidth >= 1400);
-  const [orderbook, setOrderbook] = useState<any|null>(null);
-  const [orderbookLoading, setOrderbookLoading] = useState(false);
-  const lastOrderbookRef = useRef<{market?: string, ts?: number}>({});
-  const [portfolio, setPortfolio] = useState<any|null>(null);
-  const [portfolioLoading, setPortfolioLoading] = useState(false);
-  const [guides, setGuides] = useState<any|null>(null);
-  const [riskInfo, setRiskInfo] = useState<any|null>(null);
-  const [guideTab, setGuideTab] = useState<'dex'|'sell'|'travel'>('dex');
-  const [caseMatches, setCaseMatches] = useState<any[]>([]);
-  const [monitorData, setMonitorData] = useState<any|null>(null);
-  const [monitorLoading, setMonitorLoading] = useState<boolean>(false);
-  const [monitorAuto, setMonitorAuto] = useState<boolean>(false);
-  const [monitorIntervalSec, setMonitorIntervalSec] = useState<number>(30);
-  const [monitorError, setMonitorError] = useState<string|null>(null);
-  const monitorTimerRef = useRef<number | null>(null);
-  
-  useEffect(() => {
+  const [isMobile, setIsMobile] = React.useState<boolean>(defaultWidth < 960 && defaultWidth > 0);
+  const [isWide, setIsWide] = React.useState<boolean>(defaultWidth >= 1400);
+  const [orderbook, setOrderbook] = React.useState<any|null>(null);
+  const [orderbookLoading, setOrderbookLoading] = React.useState(false);
+  const lastOrderbookRef = React.useRef<{market?: string, ts?: number}>({});
+  const [portfolio, setPortfolio] = React.useState<any|null>(null);
+  const [portfolioLoading, setPortfolioLoading] = React.useState(false);
+  const [guides, setGuides] = React.useState<any|null>(null);
+  const [riskInfo, setRiskInfo] = React.useState<any|null>(null);
+  const [guideTab, setGuideTab] = React.useState<'dex'|'sell'|'travel'>('dex');
+  const [rightPanelTab, setRightPanelTab] = React.useState<'guides'|'tge'|'history'|'logs'>('guides');
+  const [caseMatches, setCaseMatches] = React.useState<any[]>([]);
+  const [monitorData, setMonitorData] = React.useState<any|null>(null);
+  const [monitorLoading, setMonitorLoading] = React.useState<boolean>(false);
+  const [monitorAuto, setMonitorAuto] = React.useState<boolean>(false);
+  const [monitorIntervalSec, setMonitorIntervalSec] = React.useState<number>(30);
+  const [monitorError, setMonitorError] = React.useState<string|null>(null);
+  const monitorTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const resize = () => {
       const w = window.innerWidth;
@@ -256,9 +161,33 @@ export default function App() {
         break;
     }
   };
-  
+
   // WebSocket 연결 설정
-  useWebSocket(`ws://${baseUrl.replace('http://', '')}/ws`, handleWsMessage);
+  React.useEffect(() => {
+    const wsUrl = `ws://${baseUrl.replace('http://', '')}/ws`;
+    const ws = new WebSocket(wsUrl);
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleWsMessage(data);
+      } catch (e) {
+        console.error('WebSocket message parse error:', e);
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error('WebSocket error:', error);
+    };
+
+    ws.onclose = () => {
+      console.log('WebSocket closed');
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [baseUrl]);
 
   // 유틸리티 함수들
   const push = (text: string, tone: LogTone = 'info') =>
@@ -510,7 +439,7 @@ export default function App() {
   }
   
   // 초기 연결
-  useEffect(() => {
+  React.useEffect(() => {
     (async () => {
       const url = await ensureBackendConnection(baseUrl);
       if (!url) {
@@ -530,39 +459,39 @@ export default function App() {
   }, []);
   
   // 주기적 상태 갱신
-  useEffect(() => {
+  React.useEffect(() => {
     const h = setInterval(refresh, 2000);
     return () => clearInterval(h);
   }, [baseUrl]);
   
-  useEffect(() => {
+  React.useEffect(() => {
     const h = setInterval(loadPortfolio, 30000);
     return () => clearInterval(h);
   }, [baseUrl]);
 
-  useEffect(() => {
+  React.useEffect(() => {
     const h = setInterval(loadGuides, 45000);
     return () => clearInterval(h);
   }, [baseUrl]);
 
-  useEffect(() => {
+  React.useEffect(() => {
     loadRisk();
   }, [baseUrl]);
 
-  useEffect(() => {
+  React.useEffect(() => {
     if (status?.symbol) {
       loadPortfolio(status.symbol);
     }
   }, [status?.symbol]);
 
   
-  useEffect(() => {
+  React.useEffect(() => {
     if (status?.market) {
       loadOrderbook(status.market);
     }
   }, [status?.market]);
 
-  useEffect(() => {
+  React.useEffect(() => {
     if (!monitorAuto) {
       if (monitorTimerRef.current) {
         clearInterval(monitorTimerRef.current);
@@ -624,14 +553,15 @@ export default function App() {
   const travelRuleCap = travelRuleRisk?.per_tx_krw_cap ?? travelGuide.per_tx_krw_cap;
   const registeredWallets = Array.isArray(travelGuide.registered_wallets) ? travelGuide.registered_wallets : [];
   const filteredHistory = historyItems.filter(item => item.type !== 'tge_alert');
-  const listingReviews = guides?.listing_reviews || {};
-  const listingGroupLabels: Record<string, string> = {
-    notion: 'Notion',
-    telegram: 'Telegram',
-    twitter: 'X / Twitter',
-    misc: '기타'
-  };
-  const listingReviewKeys = Object.keys(listingReviews).filter(key => Array.isArray(listingReviews[key]) && listingReviews[key].length > 0);
+  // Listing reviews (unused - will be refactored to feature component)
+  // const listingReviews = guides?.listing_reviews || {};
+  // const listingGroupLabels: Record<string, string> = {
+  //   notion: 'Notion',
+  //   telegram: 'Telegram',
+  //   twitter: 'X / Twitter',
+  //   misc: '기타'
+  // };
+  // const listingReviewKeys = Object.keys(listingReviews).filter(key => Array.isArray(listingReviews[key]) && listingReviews[key].length > 0);
   const currentStep = status?.step || 'WATCH';
   const currentStepIndex = Math.max(0, stepOrder.indexOf(currentStep));
   const completionRatio = stepOrder.length > 1 ? Math.min(1, currentStepIndex / (stepOrder.length - 1)) : 0;
@@ -693,15 +623,15 @@ export default function App() {
             </div>
             <div>
               <div style={{fontWeight:600, marginBottom:4}}>추천 라우트</div>
-              <div style={{display:'flex', flexDirection:'column', gap:6}}>
+              <div style={{display:'flex', flexDirection:'column', gap:6, maxHeight:300, overflowY:'auto'}}>
                 {(guides.dex_order.routes || []).map((route: any, idx: number) => (
                   <div key={idx} style={{border:'1px solid #e2e8f0', borderRadius:10, padding:10, fontSize:12}}>
                     <div style={{display:'flex', justifyContent:'space-between', marginBottom:4}}>
                       <span style={{fontWeight:600}}>{route.dex} · {route.chain}</span>
-                      {route.link && <a href={route.link} target="_blank" rel="noreferrer">열기</a>}
+                      {route.link && <a href={route.link} target="_blank" rel="noreferrer" style={{fontSize:11}}>열기</a>}
                     </div>
-                    <div style={{color:'#4b5563'}}>Pools: {(route.pools || []).join(', ') || '-'}</div>
-                    <div style={{marginTop:4, color:'#6b7280'}}>{route.note || ''}</div>
+                    <div style={{color:'#4b5563', fontSize:11}}>Pools: {(route.pools || []).join(', ') || '-'}</div>
+                    <div style={{marginTop:4, color:'#6b7280', fontSize:11}}>{route.note || ''}</div>
                   </div>
                 ))}
               </div>
@@ -798,33 +728,34 @@ export default function App() {
     </Card>
   ) : null;
 
-  const listingReviewsCard = listingReviewKeys.length > 0 ? (
-    <Card title="Listing Replay Library">
-      <div style={{display:'flex', flexDirection:'column', gap:12}}>
-        {listingReviewKeys.map((key) => (
-          <div key={key} style={{display:'flex', flexDirection:'column', gap:6}}>
-            <div style={{display:'flex', alignItems:'center', gap:8}}>
-              <Badge text={listingGroupLabels[key] || key} tone='info' />
-              <span style={{fontSize:12, color:'#6b7280'}}>{listingReviews[key].length}개 링크</span>
-            </div>
-            <div style={{display:'flex', flexDirection:'column', gap:6}}>
-              {(listingReviews[key] || []).map((item: any, idx: number) => (
-                <a
-                  key={idx}
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{fontSize:12, color:'#2563eb', textDecoration:'none'}}
-                >
-                  {item.title || item.url}
-                </a>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </Card>
-  ) : null;
+  // Listing reviews card (unused - will be refactored to feature component)
+  // const listingReviewsCard = listingReviewKeys.length > 0 ? (
+  //   <Card title="Listing Replay Library">
+  //     <div style={{display:'flex', flexDirection:'column', gap:12}}>
+  //       {listingReviewKeys.map((key) => (
+  //         <div key={key} style={{display:'flex', flexDirection:'column', gap:6}}>
+  //           <div style={{display:'flex', alignItems:'center', gap:8}}>
+  //             <Badge text={listingGroupLabels[key] || key} tone='info' />
+  //             <span style={{fontSize:12, color:'#6b7280'}}>{listingReviews[key].length}개 링크</span>
+  //           </div>
+  //           <div style={{display:'flex', flexDirection:'column', gap:6}}>
+  //             {(listingReviews[key] || []).map((item: any, idx: number) => (
+  //               <a
+  //                 key={idx}
+  //                 href={item.url}
+  //                 target="_blank"
+  //                 rel="noreferrer"
+  //                 style={{fontSize:12, color:'#2563eb', textDecoration:'none'}}
+  //               >
+  //                 {item.title || item.url}
+  //               </a>
+  //             ))}
+  //           </div>
+  //         </div>
+  //       ))}
+  //     </div>
+  //   </Card>
+  // ) : null;
 
   const tgeCard = (
     <Card title="TGE 감시">
@@ -951,27 +882,19 @@ export default function App() {
   );
   
   return (<div style={{padding:18, background:'#f7f7fb', color:'#111'}}>
-    <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14}}>
-      <div style={{display:'flex', gap:10, alignItems:'center'}}>
-        <div style={{fontSize:22, fontWeight:800}}>⚡ KRW Listing Arbitrage — Predict & Control</div>
+    <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14, flexWrap:'wrap', gap:12}}>
+      <div style={{display:'flex', gap:10, alignItems:'center', flexWrap:'wrap'}}>
+        <div style={{fontSize:isMobile ? 18 : 22, fontWeight:800}}>⚡ KRW Arbi Control</div>
         <Badge text={status?.running ? 'Running' : (status ? 'Idle' : 'Disconnected')}
                tone={status?.running ? 'info' : (status ? 'default' : 'danger')} />
-        <Badge text={baseUrl} tone={status ? 'ok' : 'warn'} />
+        {!isMobile && <Badge text={`${status?.symbol ?? '-'}`} tone='info' />}
+        {!isMobile && status?.route && <Badge text={status.route} tone='default' />}
       </div>
-      <div style={{display:'flex', gap:8, alignItems:'center', fontSize:12}}>
-        <Badge text={`Route: ${status?.route ?? '-'}`} />
-        <Badge text={`Symbol: ${status?.symbol ?? '-'}`} />
-        <Badge text={`DryRun: ${String(status?.dry_run ?? true)}`} />
-        <Badge text={`Last: ${status?.last_action ?? '-'}`} />
-        <Badge text={`@ ${fmt(status?.last_ts)}`} />
-        {Object.entries(gasPrices).map(([chain, price]) => (
-          <GasPrice key={chain} chain={chain} price={price} />
-        ))}
-        <button style={btn()} onClick={refresh}>Status</button>
-        <button style={btn('primary')} onClick={predict}>Predict</button>
-        <button style={btn()} onClick={bridge}>Bridge Suggest</button>
-        <button style={btn()} onClick={start}>Start</button>
-        <button style={btn()} onClick={stop}>Stop</button>
+      <div style={{display:'flex', gap:8, alignItems:'center', fontSize:12, flexWrap:'wrap'}}>
+        {!isMobile && <button style={btn()} onClick={refresh}>Refresh</button>}
+        <button style={{...btn('primary'), minWidth:isMobile ? 80 : 100}} onClick={predict}>Predict</button>
+        <button style={{...btn(), minWidth:isMobile ? 60 : 80}} onClick={start}>Start</button>
+        <button style={{...btn(), minWidth:isMobile ? 60 : 80}} onClick={stop}>Stop</button>
       </div>
     </div>
 
@@ -1223,6 +1146,16 @@ export default function App() {
                 </div>
               ))}
             </div>
+            {Object.keys(gasPrices).length > 0 && (
+              <div style={{marginTop:12}}>
+                <div style={{fontSize:12, fontWeight:600, marginBottom:6, color:'#6b7280'}}>가스 가격 (Gwei)</div>
+                <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
+                  {Object.entries(gasPrices).map(([chain, price]) => (
+                    <GasPrice key={chain} chain={chain} price={price} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </Card>
 
@@ -1600,19 +1533,81 @@ export default function App() {
           )}
         </Card>
 
-        {!isWide && executionGuidesCard}
-        {!isWide && listingReviewsCard}
-        {!isWide && tgeCard}
-        {!isWide && pastCasesCard}
-        {!isWide && logsCard}
+        {!isWide && (
+          <Card
+            title="정보 패널"
+            right={<Badge text={rightPanelTab === 'guides' ? '가이드' : rightPanelTab === 'tge' ? 'TGE' : rightPanelTab === 'history' ? '히스토리' : '로그'} tone='info' />}
+          >
+            <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
+              <button
+                style={guideTabBtn(rightPanelTab === 'guides')}
+                onClick={() => setRightPanelTab('guides')}
+              >
+                실행 가이드
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'tge')}
+                onClick={() => setRightPanelTab('tge')}
+              >
+                TGE 감시
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'history')}
+                onClick={() => setRightPanelTab('history')}
+              >
+                과거 케이스
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'logs')}
+                onClick={() => setRightPanelTab('logs')}
+              >
+                로그
+              </button>
+            </div>
+            {rightPanelTab === 'guides' && executionGuidesCard && <div style={{marginTop:-16}}>{executionGuidesCard.props.children}</div>}
+            {rightPanelTab === 'tge' && <div style={{marginTop:-16}}>{tgeCard.props.children}</div>}
+            {rightPanelTab === 'history' && pastCasesCard && <div style={{marginTop:-16}}>{pastCasesCard.props.children}</div>}
+            {rightPanelTab === 'logs' && <div style={{marginTop:-16}}>{logsCard.props.children}</div>}
+          </Card>
+        )}
       </div>
       {(!isMobile && isWide) && (
         <div style={tertiaryStack}>
-          {executionGuidesCard}
-          {listingReviewsCard}
-          {tgeCard}
-          {pastCasesCard}
-          {logsCard}
+          <Card
+            title="정보 패널"
+            right={<Badge text={rightPanelTab === 'guides' ? '가이드' : rightPanelTab === 'tge' ? 'TGE' : rightPanelTab === 'history' ? '히스토리' : '로그'} tone='info' />}
+          >
+            <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
+              <button
+                style={guideTabBtn(rightPanelTab === 'guides')}
+                onClick={() => setRightPanelTab('guides')}
+              >
+                실행 가이드
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'tge')}
+                onClick={() => setRightPanelTab('tge')}
+              >
+                TGE 감시
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'history')}
+                onClick={() => setRightPanelTab('history')}
+              >
+                과거 케이스
+              </button>
+              <button
+                style={guideTabBtn(rightPanelTab === 'logs')}
+                onClick={() => setRightPanelTab('logs')}
+              >
+                로그
+              </button>
+            </div>
+            {rightPanelTab === 'guides' && executionGuidesCard && <div style={{marginTop:-16}}>{executionGuidesCard.props.children}</div>}
+            {rightPanelTab === 'tge' && <div style={{marginTop:-16}}>{tgeCard.props.children}</div>}
+            {rightPanelTab === 'history' && pastCasesCard && <div style={{marginTop:-16}}>{pastCasesCard.props.children}</div>}
+            {rightPanelTab === 'logs' && <div style={{marginTop:-16}}>{logsCard.props.children}</div>}
+          </Card>
         </div>
       )}
     </div>
