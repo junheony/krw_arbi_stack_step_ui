@@ -1,0 +1,539 @@
+"use client";
+import React, { useEffect, useState, useRef } from "react";
+
+const chains = ['ETH','SOL','ARB','BASE','BSC','KLAYTN'];
+const STEPS = [
+  {key:'WATCH',label:'1) Sources Live'},
+  {key:'PREPO',label:'2) Preposition Buy'},
+  {key:'BRIDGE',label:'3) Bridge/Withdraw'},
+  {key:'DEPOSIT',label:'4) Deposit'},
+  {key:'LADDER',label:'5) Ladder Selling'},
+  {key:'DONE',label:'6) Done'},
+];
+
+// 유틸리티 함수
+const fmt = (ts?: number) => ts ? new Date(ts*1000).toLocaleTimeString() : '-';
+
+const toneColor = (t: string) => ({
+  bg: t==='ok' ? '#e8faf0'
+    : t==='warn' ? '#fff7cc'
+    : t==='danger' ? '#fee2e2'
+    : t==='info' ? '#e6f0ff'
+    : '#f3f4f6',
+  fg: t==='ok' ? '#0f5132'
+    : t==='warn' ? '#7a5c00'
+    : t==='danger' ? '#7f1d1d'
+    : t==='info' ? '#0f4aa6'
+    : '#111827'
+});
+
+// 공통 컴포넌트
+interface BadgeProps {
+  text: string;
+  tone?: 'ok' | 'warn' | 'danger' | 'info' | 'default';
+}
+
+const Badge: React.FC<BadgeProps> = ({text, tone='default'}) => {
+  const {bg, fg} = toneColor(tone);
+  return (
+    <span style={{
+      background: bg,
+      color: fg,
+      borderRadius: 999,
+      padding: '4px 10px',
+      fontSize: 12,
+      fontWeight: 600
+    }}>
+      {text}
+    </span>
+  );
+};
+
+interface CardProps {
+  title: string;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const Card: React.FC<CardProps> = ({title, right=null, children}) => (
+  <div style={{background:'#fff', border:'1px solid #eee',
+               borderRadius:16, padding:16}}>
+    <div style={{display:'flex', justifyContent:'space-between',
+                 alignItems:'center', marginBottom:10}}>
+      <div style={{fontWeight:700}}>{title}</div>
+      {right}
+    </div>
+    {children}
+  </div>
+);
+
+// 브릿지 통계 컴포넌트
+interface BridgeStatsProps {
+  stats: {
+    reliability_24h: number;
+    reliability_1h: number;
+    avg_duration_min: number;
+    recent_events?: Array<{
+      time: string;
+      status: string;
+      error?: string;
+      duration: number;
+    }>;
+  };
+}
+
+const BridgeStats: React.FC<BridgeStatsProps> = ({stats}) => {
+  if (!stats) return null;
+  return (
+    <div style={{fontSize:12,color:'#666',marginTop:8,background:'#fafafa',padding:8,borderRadius:6}}>
+      <div style={{marginBottom:4,fontWeight:600}}>최근 통계</div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+        <div>24시간 신뢰도: {(stats.reliability_24h * 100).toFixed(1)}%</div>
+        <div>1시간 신뢰도: {(stats.reliability_1h * 100).toFixed(1)}%</div>
+        <div>평균 소요: {stats.avg_duration_min}분</div>
+      </div>
+      <div style={{marginTop:4,fontSize:11}}>
+        {stats.recent_events?.map((e,i) => (
+          <div key={i} style={{color: e.status === 'success' ? '#0f5132' : '#7f1d1d'}}>
+            {e.time} - {e.status}{e.error ? `: ${e.error}` : ''} ({e.duration}s)
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// 가스비 표시 컴포넌트
+interface GasPriceProps {
+  chain: string;
+  price: number;
+}
+
+const GasPrice: React.FC<GasPriceProps> = ({chain, price}) => {
+  if (price === null || price === undefined) return null;
+  const isHigh = {
+    'ETH': price > 35,
+    'ARB': price > 0.3,
+    'BASE': price > 0.2,
+    'BSC': price > 5
+  }[chain] || false;
+  
+  return (
+    <Badge 
+      text={`${chain} Gas: ${price.toFixed(1)} Gwei`}
+      tone={isHigh ? 'danger' : 'ok'}
+    />
+  );
+};
+
+// WebSocket 훅
+const useWebSocket = (url: string, onMessage: (data: any) => void) => {
+  const ws = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    const connect = () => {
+      const socket = new WebSocket(url);
+      
+      socket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        onMessage(data);
+      };
+      
+      socket.onclose = () => {
+        setTimeout(connect, 1000);  // 재연결 시도
+      };
+      
+      ws.current = socket;
+    };
+    
+    connect();
+    return () => ws.current?.close();
+  }, [url, onMessage]);
+};
+
+export default function App() {
+  const [baseUrl,setBaseUrl] = useState('http://localhost:8000');
+  const [symbol,setSymbol] = useState('FF');
+  const [status,setStatus] = useState<any>(null);
+  const [logs,setLogs] = useState<string[]>([]);
+  const [noticeUrl,setNoticeUrl] = useState('');
+  const [caseTitle,setCaseTitle] = useState('');
+  const [caseBody,setCaseBody] = useState('');
+  const [srcChain,setSrcChain] = useState('ETH'); 
+  const [dstChain,setDstChain] = useState('ETH');
+  const [token,setToken] = useState('USDT'); 
+  const [gasOK,setGasOK] = useState(true);
+  const [bridgeMode, setBridgeMode] = useState("auto");
+  const [bridgeSel, setBridgeSel] = useState<string|undefined>(undefined);
+  const [bridgeCands, setBridgeCands] = useState<any[]>([]);
+  const [gasPrices, setGasPrices] = useState<Record<string, number>>({});
+  const [bridgeStats, setBridgeStats] = useState<Record<string, any>>({});
+  
+  // WebSocket 메시지 처리
+  const handleWsMessage = (data: any) => {
+    switch(data.type) {
+      case 'status_update':
+        setStatus(data.data);
+        break;
+      case 'gas_update':
+        setGasPrices(prev => ({...prev, ...data.data}));
+        break;
+      case 'bridge_event':
+        push(`Bridge ${data.data.bridge}: ${data.data.status} (${data.data.duration}s)`);
+        // 통계 갱신을 위해 bridge/status 호출
+        jf('/api/bridge/status').then(r => {
+          if (r?.stats) setBridgeStats(prev => ({...prev, ...r.stats}));
+        });
+        break;
+    }
+  };
+  
+  // WebSocket 연결 설정
+  useWebSocket(`ws://${baseUrl.replace('http://', '')}/ws`, handleWsMessage);
+
+  // 유틸리티 함수들
+  const push = (m: string) => setLogs(l => [...l.slice(-199), `[${new Date().toLocaleTimeString()}] ${m}`]);
+  
+  async function jf(p: string, i?: RequestInit) {
+    try {
+      const r = await fetch(baseUrl+p, i);
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      return await r.json();
+    } catch(e) {
+      push(`ERR ${p}: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+  
+  async function refresh() {
+    const s = await jf('/api/status');
+    if (s) setStatus(s);
+  }
+  
+  async function start() {
+    const j = await jf('/api/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({dry_run: true})
+    });
+    if (j) push('Start → ' + JSON.stringify(j));
+    await refresh();
+  }
+  
+  async function stop() {
+    const j = await jf('/api/stop', {method: 'POST'});
+    if (j) push('Stop → ' + JSON.stringify(j));
+    await refresh();
+  }
+  
+  async function predict() {
+    if (!noticeUrl) {
+      push('공지 URL 입력');
+      return;
+    }
+    const j = await jf('/api/notice/predict', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({symbol, upstream_url: noticeUrl})
+    });
+    if (j) push('Predict → ' + JSON.stringify(j));
+    await refresh();
+  }
+  
+  async function ingest() {
+    if (!caseBody) {
+      push('특이사항 입력');
+      return;
+    }
+    const j = await jf('/api/case/ingest', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({title: caseTitle || 'Note', content: caseBody})
+    });
+    if (j) push('Ingest → ' + JSON.stringify(j));
+    await refresh();
+  }
+  
+  async function bridge() {
+    const j = await jf('/api/bridge/suggest', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({src_chain: srcChain, dst_chain: dstChain, token, gas_ok: gasOK})
+    });
+    if (j) {
+      push('BridgeSuggest → ' + JSON.stringify(j));
+      setBridgeCands(j.candidates || []);
+      setBridgeSel(j.selected);
+      if (j.gas_prices) setGasPrices(prev => ({...prev, ...j.gas_prices}));
+      // 통계 업데이트
+      if (j.candidates) {
+        const stats: Record<string, any> = {};
+        j.candidates.forEach((c: any) => {
+          if (c.reliability) stats[c.name] = c.reliability;
+        });
+        setBridgeStats(prev => ({...prev, ...stats}));
+      }
+    }
+  }
+  
+  async function applyBridgeMode() {
+    const j = await jf('/api/bridge/set', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({mode: bridgeMode, name: bridgeMode==='manual' ? bridgeSel : null})
+    });
+    if (j) push('BridgeSet → ' + JSON.stringify(j));
+  }
+  
+  // 초기 연결
+  useEffect(() => {
+    (async () => {
+      for (const u of ['http://localhost:8000', 'http://127.0.0.1:8000', 'http://0.0.0.0:8000']) {
+        try {
+          const r = await fetch(u + '/api/status');
+          if (r.ok) {
+            setBaseUrl(u);
+            push('Auto-connected → ' + u);
+            break;
+          }
+        } catch {}
+      }
+      await refresh();
+    })();
+  }, []);
+  
+  // 주기적 상태 갱신
+  useEffect(() => {
+    const h = setInterval(refresh, 2000);
+    return () => clearInterval(h);
+  }, [baseUrl]);
+  
+  const input = {padding:8, border:'1px solid #ddd', borderRadius:10, width:'100%'};
+  const small = {fontSize:12, color:'#555'};
+  const btn = (t: 'primary' | 'default' = 'default') => ({
+    padding: '10px 14px',
+    borderRadius: 12,
+    border: '1px solid #e5e7eb',
+    background: t === 'primary' ? '#111827' : '#fff',
+    color: t === 'primary' ? '#fff' : '#111',
+    cursor: 'pointer'
+  });
+  
+  const stepTone = (key: string) => {
+    const ord = STEPS.map(s => s.key);
+    const idx = ord.indexOf(status?.step || 'WATCH');
+    const me = ord.indexOf(key);
+    if (me < 0) return 'default';
+    if (me < idx) return 'ok'; // 지난 스텝 -> 초록
+    if (me === idx) return status?.running ? 'info' : 'warn'; // 현재: 실행중 -> 파랑(info), 아니면 노랑(warn)
+    return 'default'; // 대기 -> 회색
+  };
+  
+  return (<div style={{padding:18, background:'#f7f7fb', color:'#111'}}>
+    <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14}}>
+      <div style={{display:'flex', gap:10, alignItems:'center'}}>
+        <div style={{fontSize:22, fontWeight:800}}>⚡ KRW Listing Arbitrage — Predict & Control</div>
+        <Badge text={status?.running ? 'Running' : (status ? 'Idle' : 'Disconnected')}
+               tone={status?.running ? 'info' : (status ? 'default' : 'danger')} />
+        <Badge text={baseUrl} tone={status ? 'ok' : 'warn'} />
+      </div>
+      <div style={{display:'flex', gap:8, alignItems:'center', fontSize:12}}>
+        <Badge text={`Route: ${status?.route ?? '-'}`} />
+        <Badge text={`Symbol: ${status?.symbol ?? '-'}`} />
+        <Badge text={`DryRun: ${String(status?.dry_run ?? true)}`} />
+        <Badge text={`Last: ${status?.last_action ?? '-'}`} />
+        <Badge text={`@ ${fmt(status?.last_ts)}`} />
+        {/* 가스비 상태 표시 */}
+        {Object.entries(gasPrices).map(([chain, price]) => (
+          <GasPrice key={chain} chain={chain} price={price} />
+        ))}
+        <button style={btn()} onClick={refresh}>Status</button>
+        <button style={btn('primary')} onClick={predict}>Predict</button>
+        <button style={btn()} onClick={ingest}>특이사항 반영</button>
+        <button style={btn()} onClick={bridge}>Bridge Suggest</button>
+        <button style={btn()} onClick={start}>Start</button>
+        <button style={btn()} onClick={stop}>Stop</button>
+      </div>
+    </div>
+    
+    <Card title="Pipeline Flow" right={<Badge text={status?.running ? 'Live' : 'Idle'} tone={status?.running ? 'info' : 'default'} />}>
+      <div style={{display:'grid', gridTemplateColumns:'repeat(6,1fr)', gap:12}}>
+        {STEPS.map(s => {
+          const tone = stepTone(s.key);
+          const c = toneColor(tone);
+          let subt = '';
+          if (tone === 'ok') subt = '완료';
+          else if (tone === 'info') subt = '실행중';
+          else if (tone === 'warn') subt = '대기(현재)';
+          else subt = '대기';
+          return (
+            <div key={s.key} style={{background:c.bg, color:c.fg, border:'1px solid #e5e7eb',
+                                    borderRadius:12, padding:12, display:'flex',
+                                    flexDirection:'column', justifyContent:'space-between'}}>
+              <div style={{fontWeight:700}}>{s.label}</div>
+              <div style={{fontSize:12, opacity:.9, marginTop:6, fontWeight:600}}>{subt}</div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+    
+    <div style={{height:12}}/>
+    <Card title="Controls" right={<span style={{opacity:.6}}>{status?.route || ''}</span>}>
+      <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:12}}>
+        <div>
+          <div style={small}>Backend Base URL</div>
+          <input style={input} value={baseUrl} onChange={e => setBaseUrl(e.target.value)} />
+        </div>
+        <div>
+          <div style={small}>Symbol</div>
+          <input style={input} value={symbol}
+                 onChange={e => setSymbol(e.target.value.toUpperCase())} />
+        </div>
+      </div>
+      <pre style={{whiteSpace:'pre-wrap', marginTop:8, background:'#fafafa',
+                   padding:8, borderRadius:6}}>
+        {status ? JSON.stringify(status,null,2) : '(상태 없음)'}
+      </pre>
+    </Card>
+    
+    <div style={{height:12}}/>
+    <Card title="Notice Predict 입력란">
+      <div style={{display:'grid', gridTemplateColumns:'2fr 1fr', gap:12}}>
+        <div>
+          <div style={small}>공지 상세 URL (Upbit/Bithumb)</div>
+          <input style={input} placeholder='https://upbit.com/service_center/...'
+                 value={noticeUrl} onChange={e => setNoticeUrl(e.target.value)} />
+        </div>
+        <div style={{display:'flex', alignItems:'flex-end'}}>
+          <button style={btn('primary')} onClick={predict}>예측 실행</button>
+        </div>
+      </div>
+    </Card>
+    
+    <div style={{height:12}}/>
+    <Card title="특이사항 입력란">
+      <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:12}}>
+        <div>
+          <div style={small}>제목</div>
+          <input style={input} placeholder='메모 제목'
+                 value={caseTitle} onChange={e => setCaseTitle(e.target.value)} />
+        </div>
+        <div>
+          <div style={small}>본문 (붙여넣기)</div>
+          <textarea rows={4} style={{...input, height:96}}
+                    placeholder='특이사항/복기 본문'
+                    value={caseBody}
+                    onChange={e => setCaseBody(e.target.value)} />
+        </div>
+      </div>
+      <div style={{marginTop:10}}>
+        <button style={btn()} onClick={ingest}>특이사항 반영</button>
+      </div>
+    </Card>
+    
+    <div style={{height:12}}/>
+    <Card title="Bridge Suggest 입력란">
+      <div style={{display:'grid', gridTemplateColumns:'repeat(6, 1fr)', gap:12}}>
+        <div>
+          <div style={small}>모드</div>
+          <select style={input} value={bridgeMode}
+                  onChange={e => setBridgeMode(e.target.value)}>
+            <option value="auto">Auto (추천)</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
+        <div>
+          <div style={small}>선택 (Manual)</div>
+          <select style={input}
+                  disabled={bridgeMode==="auto"}
+                  value={bridgeSel||""}
+                  onChange={e => setBridgeSel(e.target.value)}>
+            <option value="" disabled>— 후보 선택 —</option>
+            {bridgeCands.map(c => (
+              <option key={c.name} value={c.name}>
+                {c.name} (score {c.score})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <div style={small}>출발 체인</div>
+          <select style={input}
+                  value={srcChain}
+                  onChange={e => setSrcChain(e.target.value)}>
+            {chains.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          {gasPrices[srcChain] && (
+            <div style={{fontSize:11, marginTop:4,
+                        color: gasPrices[srcChain] > 35 ? '#dc2626' : '#059669'}}>
+              Gas: {gasPrices[srcChain].toFixed(1)} Gwei
+            </div>
+          )}
+        </div>
+        <div>
+          <div style={small}>도착 체인</div>
+          <select style={input}
+                  value={dstChain}
+                  onChange={e => setDstChain(e.target.value)}>
+            {chains.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+        <div>
+          <div style={small}>토큰</div>
+          <input style={input}
+                 value={token}
+                 onChange={e => setToken(e.target.value.toUpperCase())} />
+        </div>
+        <div>
+          <div style={small}>가스 여력</div>
+          <div style={{display:'flex', alignItems:'center', gap:8}}>
+            <input type='checkbox'
+                   checked={gasOK}
+                   onChange={e => setGasOK(e.target.checked)} />
+            <span>충분</span>
+          </div>
+        </div>
+      </div>
+      <div style={{display:'flex', gap:8, marginTop:10}}>
+        <button style={btn()} onClick={bridge}>후보 갱신</button>
+        <button style={btn('primary')} onClick={applyBridgeMode}>적용</button>
+      </div>
+      {bridgeCands.length > 0 && (
+        <div style={{marginTop:12}}>
+          <div style={{marginBottom:8}}><b>브릿지 후보</b></div>
+          {bridgeCands.map(c => (
+            <div key={c.name} style={{background:'#fafafa', padding:12,
+                                    borderRadius:8, marginBottom:8}}>
+              <div style={{display:'flex', justifyContent:'space-between',
+                          alignItems:'center', marginBottom:4}}>
+                <div style={{fontWeight:600}}>{c.name}</div>
+                <Badge text={`Score: ${c.score}`}
+                      tone={c.score > 0.8 ? 'ok' : c.score > 0.6 ? 'warn' : 'default'} />
+              </div>
+              <div style={{fontSize:12, color:'#666'}}>
+                <div>ETA: {c.eta_min}분 · Fee: ${c.fee_usd} · Trust: {c.trust}/5</div>
+                {c.score_detail && (
+                  <div style={{marginTop:4, color:'#888'}}>
+                    {c.score_detail.map((d: string, i: number) => (
+                      <span key={i}>{i>0 ? ' · ' : ''}{d}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {bridgeStats[c.name] && <BridgeStats stats={bridgeStats[c.name]} />}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+    
+    <div style={{height:12}}/>
+    <Card title="Logs">
+      <div style={{background:'#0b1220', color:'#e5e7eb',
+                   borderRadius:12, padding:12, height:280, overflow:'auto',
+                   fontFamily:'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize:12}}>
+        {logs.map((l,i) => (<div key={i}>{l}</div>))}
+      </div>
+    </Card>
+  </div>);
