@@ -1,0 +1,38 @@
+{
+  "notices": [
+    {
+      "id": "upbit-5860",
+      "source": "upbit",
+      "title": "휴미디파이(WET) 신규 거래지원 안내 (KRW, BTC, USDT 마켓) (추가 안내)",
+      "symbol": "WET",
+      "type": "listing",
+      "timestamp": 1765790984000,
+      "url": "https://upbit.com/service_center/notice?id=5860",
+      "analyzed": false,
+      "category": "거래"
+    },
+    {
+      "id": "upbit-5790",
+      "source": "upbit",
+      "title": "모나드(MON) 신규 거래지원 안내 (KRW, BTC, USDT 마켓) (매도 최저가 기준 가격 안내)",
+      "symbol": "MON",
+      "type": "listing",
+      "timestamp": 1763995800000,
+      "url": "https://upbit.com/service_center/notice?id=5790",
+      "analyzed": false,
+      "category": "거래"
+    },
+    {
+      "id": "upbit-5769",
+      "source": "upbit",
+      "title": "메테오라(MET2) 신규 거래지원 안내 (KRW, BTC, USDT 마켓)",
+      "symbol": "MET2",
+      "type": "listing",
+      "timestamp": 1763446800000,
+      "url": "https://upbit.com/service_center/notice?id=5769",
+      "analyzed": false,
+      "category": "거래"
+    }
+  ],
+  "timestamp": 1765912554.436706
+}

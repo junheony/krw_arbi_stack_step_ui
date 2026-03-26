@@ -233,7 +233,8 @@ async def notice_predict(req: PredictReq):
 
 @app.post('/api/case/ingest')
 async def case_ingest(req: CaseReq):
-    parsed=parse_case(req.title, req.content); pipe,sett=apply_to_configs(parsed,PIPE,SET)
+    parsed = parse_case(req.title, req.content)
+    pipe, sett = apply_to_configs(parsed, PIPELINE_YAML, SETTINGS_YAML)
     add_history('case_ingest', {
         'parsed': parsed,
     })
@@ -315,13 +316,13 @@ async def bridge_status():
 
 @app.post('/api/monitor/check')
 async def monitor_check(req: MonitorReq):
-    analysis = fetch_upbit_notice_analysis(req.notice_url)
+    analysis = await fetch_upbit_notice_analysis(req.notice_url)
     cmc_id = req.cmc_id
     if not cmc_id:
         slug = (req.cmc_slug or analysis.symbol or "").lower()
         if slug:
-            cmc_id = cmc_lookup_id(slug)
-    market_pairs = cmc_fetch_market_pairs(cmc_id, req.market_limit) if cmc_id else []
+            cmc_id = await cmc_lookup_id(slug)
+    market_pairs = await cmc_fetch_market_pairs(cmc_id, req.market_limit) if cmc_id else []
     premiums = summarise_premiums(market_pairs, req.reference_quote or "USDT") if market_pairs else {}
 
     upbit_symbol = analysis.symbol.upper() if analysis.symbol else None
@@ -397,11 +398,11 @@ async def tge_status():
 async def market_orderbook(market: str | None = None, depth: int = 10):
     try:
         if not market:
-            s=yaml.safe_load(open(SET,'r')) if os.path.exists(SET) else {}
-            market = s.get('general',{}).get('market')
+            s = yaml.safe_load(open(SETTINGS_YAML, 'r')) if os.path.exists(SETTINGS_YAML) else {}
+            market = s.get('general', {}).get('market')
             if not market:
-                p=yaml.safe_load(open(PIPE,'r')) if os.path.exists(PIPE) else {}
-                symbol = p.get('symbol','XXXX')
+                p = yaml.safe_load(open(PIPELINE_YAML, 'r')) if os.path.exists(PIPELINE_YAML) else {}
+                symbol = p.get('symbol', 'XXXX')
                 market = f"KRW-{symbol}"
         data = await fetch_orderbook(market, depth=depth)
         return {'ok':True, **data}
@@ -417,6 +418,115 @@ async def portfolio_overview_api(symbol: str | None = None):
 async def guides_api():
     return {'ok': True, **load_guides()}
 
+@app.get('/api/guides/{symbol}')
+async def guides_symbol_api(symbol: str):
+    """Get execution guide for a specific symbol"""
+    from backend.token_analyzer import analyze_token
+
+    analysis = await analyze_token(symbol)
+    route = analysis.recommended_route
+
+    # Generate action steps based on route
+    steps = []
+    if route == 'TGE_PREBUY':
+        steps = [
+            {'id': '1', 'title': 'TGE 플랫폼 확인', 'description': '토큰 런치패드/런치풀 참여', 'type': 'buy', 'status': 'pending'},
+            {'id': '2', 'title': '토큰 수령', 'description': 'TGE 완료 후 토큰 수령', 'type': 'wait', 'status': 'pending'},
+            {'id': '3', 'title': '업비트 상장 대기', 'description': 'KRW 마켓 상장 대기', 'type': 'wait', 'status': 'pending'},
+            {'id': '4', 'title': '업비트 매도', 'description': 'KRW 마켓에서 매도', 'type': 'sell', 'status': 'pending'},
+        ]
+    elif route == 'DEX_PREBUY':
+        steps = [
+            {'id': '1', 'title': 'DEX 매수', 'description': 'Jupiter/Uniswap에서 토큰 매수', 'type': 'buy', 'status': 'pending'},
+            {'id': '2', 'title': '입금 네트워크 확인', 'description': '업비트 입금 지원 네트워크 확인', 'type': 'wait', 'status': 'pending'},
+            {'id': '3', 'title': '업비트 입금', 'description': '토큰을 업비트로 전송', 'type': 'deposit', 'status': 'pending'},
+            {'id': '4', 'title': '업비트 매도', 'description': 'KRW 마켓에서 매도', 'type': 'sell', 'status': 'pending'},
+        ]
+    elif route == 'FUTURES_HEDGE':
+        steps = [
+            {'id': '1', 'title': 'DEX 매수', 'description': '현물 토큰 매수', 'type': 'buy', 'status': 'pending'},
+            {'id': '2', 'title': '선물 숏 오픈', 'description': 'Bybit/Binance 선물 숏 포지션', 'type': 'sell', 'status': 'pending'},
+            {'id': '3', 'title': '업비트 입금', 'description': '현물 토큰 업비트로 전송', 'type': 'deposit', 'status': 'pending'},
+            {'id': '4', 'title': '동시 청산', 'description': '업비트 매도 + 선물 청산', 'type': 'sell', 'status': 'pending'},
+        ]
+    else:  # CEX_TO_CEX
+        steps = [
+            {'id': '1', 'title': '외부 CEX 매수', 'description': 'Binance/Bybit에서 토큰 매수', 'type': 'buy', 'status': 'pending'},
+            {'id': '2', 'title': '출금', 'description': '외부 CEX에서 토큰 출금', 'type': 'withdraw', 'status': 'pending'},
+            {'id': '3', 'title': '업비트 입금', 'description': '토큰을 업비트로 입금', 'type': 'deposit', 'status': 'pending'},
+            {'id': '4', 'title': '업비트 매도', 'description': 'KRW 마켓에서 매도', 'type': 'sell', 'status': 'pending'},
+        ]
+
+    return {
+        'ok': True,
+        'symbol': symbol,
+        'route': route,
+        'steps': steps,
+        'estimated_time': '15-30분',
+    }
+
+@app.get('/api/token/{symbol}/analysis')
+async def token_analysis_api(symbol: str):
+    """Get comprehensive token analysis"""
+    from backend.token_analyzer import get_token_analysis
+
+    analysis = await get_token_analysis(symbol)
+    return {'ok': True, **analysis}
+
+@app.get('/api/notices/recent')
+async def notices_recent_api(limit: int = 50):
+    """Get recent notices - fetches actual Upbit announcements via Playwright"""
+    from backend.notice_scraper import scrape_upbit_notices
+
+    try:
+        notices = await scrape_upbit_notices(limit)
+        return {'ok': True, 'notices': notices}
+    except Exception as e:
+        print(f"Error fetching Upbit notices: {e}")
+        return {'ok': False, 'notices': [], 'error': str(e)}
+
+@app.get('/api/prices/{symbol}/history')
+async def prices_history_api(symbol: str, timeframe: str = '15m'):
+    """Get historical OHLCV data for a symbol"""
+    import httpx
+
+    # Fetch from Upbit
+    market = f"KRW-{symbol.upper()}"
+    interval_map = {
+        '1m': 'minutes/1',
+        '5m': 'minutes/5',
+        '15m': 'minutes/15',
+        '1h': 'minutes/60',
+        '4h': 'minutes/240',
+        '1d': 'days',
+    }
+    interval = interval_map.get(timeframe, 'minutes/15')
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"https://api.upbit.com/v1/candles/{interval}",
+                params={"market": market, "count": 200}
+            )
+            resp.raise_for_status()
+            candles = resp.json()
+
+            # Transform to OHLC format
+            data = []
+            for candle in reversed(candles):
+                data.append({
+                    'time': int(candle['timestamp'] / 1000),
+                    'open': candle['opening_price'],
+                    'high': candle['high_price'],
+                    'low': candle['low_price'],
+                    'close': candle['trade_price'],
+                    'volume': candle['candle_acc_trade_volume'],
+                })
+
+            return {'ok': True, 'data': data}
+    except Exception as e:
+        return {'ok': False, 'error': str(e), 'data': []}
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
@@ -424,14 +534,26 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             try:
-                # Keep connection alive and handle any incoming messages
-                data = await websocket.receive_text()
+                # Wait for message with timeout (30 seconds)
+                # If no ping received within 30s, connection is likely dead
+                data = await asyncio.wait_for(
+                    websocket.receive_text(),
+                    timeout=30.0
+                )
                 if data == "ping":
                     await websocket.send_text("pong")
-            except Exception:
+            except asyncio.TimeoutError:
+                # No message for 30s - check if connection is still alive
+                try:
+                    await websocket.send_text('{"type":"heartbeat"}')
+                except Exception:
+                    break  # Connection is dead
+            except Exception as e:
+                # Connection closed or other error
                 break
     finally:
-        S.ws_clients.remove(websocket)
+        if websocket in S.ws_clients:
+            S.ws_clients.remove(websocket)
 
 async def broadcast_ws(msg_type: str, data: dict):
     """브로드캐스트 WebSocket 메시지를 전송"""

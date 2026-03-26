@@ -3,35 +3,36 @@ import React from 'react';
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
+  icon?: string;
 }
 
 /**
  * Input component with consistent styling and label support
+ * Uses DaisyUI input component with Font Awesome icons
  */
-export const Input: React.FC<InputProps> = ({ label, error, style, ...props }) => {
+export const Input: React.FC<InputProps> = ({ label, error, icon, className = '', ...props }) => {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <div className="form-control w-full">
       {label && (
-        <label style={{ fontSize: 12, color: '#555' }}>
-          {label}
+        <label className="label pb-1">
+          <span className="label-text text-xs font-medium">{label}</span>
         </label>
       )}
-      <input
-        style={{
-          padding: 8,
-          border: `1px solid ${error ? '#ef4444' : '#ddd'}`,
-          borderRadius: 10,
-          width: '100%',
-          fontSize: 14,
-          outline: 'none',
-          ...style,
-        }}
-        {...props}
-      />
+      <div className="relative">
+        {icon && (
+          <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+            <i className={`${icon} text-base-content/50`} />
+          </div>
+        )}
+        <input
+          className={`input input-bordered w-full ${error ? 'input-error' : ''} ${icon ? 'pl-10' : ''} ${className}`}
+          {...props}
+        />
+      </div>
       {error && (
-        <span style={{ fontSize: 11, color: '#ef4444' }}>
-          {error}
-        </span>
+        <label className="label pt-1">
+          <span className="label-text-alt text-error">{error}</span>
+        </label>
       )}
     </div>
   );

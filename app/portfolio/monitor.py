@@ -7,28 +7,42 @@ from typing import Dict, Any, List, Optional
 PORTFOLIO_YAML = os.environ.get('PORTFOLIO_YAML', './config/portfolio.yaml')
 
 async def _fetch_upbit_price(market: str) -> Optional[float]:
+  """업비트 시세를 조회합니다."""
+  if not market:
+    return None
   try:
     url = "https://api.upbit.com/v1/ticker"
-    async with httpx.AsyncClient(timeout=3.0) as client:
+    async with httpx.AsyncClient(timeout=5.0) as client:
       r = await client.get(url, params={"markets": market})
       r.raise_for_status()
       data = r.json()
-      if data:
-        return float(data[0].get("trade_price"))
+      # API 응답 검증
+      if not isinstance(data, list) or len(data) == 0:
+        return None
+      trade_price = data[0].get("trade_price")
+      if trade_price is None:
+        return None
+      return float(trade_price)
+  except (httpx.HTTPError, ValueError, TypeError, IndexError):
+    return None
   except Exception:
     return None
-  return None
 
 async def _resolve_price(source: Dict[str, Any]) -> Optional[float]:
+  """가격 소스에서 시세를 조회합니다."""
+  if not source:
+    return None
+
   typ = source.get("type") or source.get("source")
   if typ == "upbit":
     market = source.get("market")
     if market:
       return await _fetch_upbit_price(market)
+
   api_url = source.get("api_url")
   if api_url:
     try:
-      async with httpx.AsyncClient(timeout=3.0) as client:
+      async with httpx.AsyncClient(timeout=5.0) as client:
         r = await client.get(api_url)
         r.raise_for_status()
         data = r.json()
@@ -37,6 +51,10 @@ async def _resolve_price(source: Dict[str, Any]) -> Optional[float]:
           for key in path.split("."):
             if isinstance(data, dict):
               data = data.get(key)
+            elif isinstance(data, list) and key.isdigit():
+              # 배열 인덱스 지원 (예: "result.0.price")
+              idx = int(key)
+              data = data[idx] if idx < len(data) else None
             else:
               data = None
             if data is None:
@@ -44,19 +62,31 @@ async def _resolve_price(source: Dict[str, Any]) -> Optional[float]:
         if isinstance(data, (int, float)):
           return float(data)
         if isinstance(data, str):
-          return float(data)
+          try:
+            return float(data)
+          except ValueError:
+            return None
+    except (httpx.HTTPError, ValueError, TypeError, IndexError):
+      return None
     except Exception:
       return None
-  if "price" in source:
+
+  # 정적 가격 사용
+  if "price" in source and source["price"] is not None:
     try:
       return float(source["price"])
-    except Exception:
+    except (ValueError, TypeError):
       return None
+
   return None
 
 async def get_overview(extra_symbol: str | None = None) -> Dict[str, Any]:
+  """포트폴리오 개요를 조회합니다."""
   try:
-    cfg = yaml.safe_load(open(PORTFOLIO_YAML, "r", encoding="utf-8"))
+    with open(PORTFOLIO_YAML, "r", encoding="utf-8") as f:
+      cfg = yaml.safe_load(f) or {}
+  except FileNotFoundError:
+    cfg = {}
   except Exception:
     cfg = {}
   raw_cex = cfg.get("cex", [])

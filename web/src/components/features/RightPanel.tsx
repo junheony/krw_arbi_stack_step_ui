@@ -1,22 +1,33 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Card } from '../common/Card';
 import { Badge } from '../common/Badge';
+import { LogEntry, TGEAlert } from '../../types';
+import { ExecutionGuidesContent } from './ExecutionGuidesContent';
+import { TGEContent } from './TGEContent';
+import { HistoryContent } from './HistoryContent';
+import { LogsContent } from './LogsContent';
 
 interface RightPanelProps {
-  executionGuidesContent?: React.ReactNode;
-  tgeContent?: React.ReactNode;
-  historyContent?: React.ReactNode;
-  logsContent?: React.ReactNode;
+  activeTab: 'guides' | 'tge' | 'history' | 'logs';
+  onTabChange: (tab: 'guides' | 'tge' | 'history' | 'logs') => void;
+  guides: any;
+  riskInfo: any;
+  tgeAlerts: TGEAlert[];
+  historyItems: any[];
+  logs: LogEntry[];
+  isMobile?: boolean;
 }
 
 export const RightPanel: React.FC<RightPanelProps> = ({
-  executionGuidesContent,
-  tgeContent,
-  historyContent,
-  logsContent,
+  activeTab,
+  onTabChange,
+  guides,
+  riskInfo,
+  tgeAlerts,
+  historyItems,
+  logs,
+  isMobile = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'guides' | 'tge' | 'history' | 'logs'>('guides');
-
   const tabLabels = {
     guides: '가이드',
     tge: 'TGE',
@@ -41,33 +52,44 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       <div className="flex gap-2 flex-wrap mb-4">
         <button
           style={tabButtonStyle(activeTab === 'guides')}
-          onClick={() => setActiveTab('guides')}
+          onClick={() => onTabChange('guides')}
         >
           실행 가이드
         </button>
         <button
           style={tabButtonStyle(activeTab === 'tge')}
-          onClick={() => setActiveTab('tge')}
+          onClick={() => onTabChange('tge')}
         >
           TGE 감시
         </button>
         <button
           style={tabButtonStyle(activeTab === 'history')}
-          onClick={() => setActiveTab('history')}
+          onClick={() => onTabChange('history')}
         >
           과거 케이스
         </button>
-        <button style={tabButtonStyle(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>
+        <button
+          style={tabButtonStyle(activeTab === 'logs')}
+          onClick={() => onTabChange('logs')}
+        >
           로그
         </button>
       </div>
 
-      {/* Tab content with animation */}
+      {/* Tab content */}
       <div className="tab-content">
-        {activeTab === 'guides' && executionGuidesContent}
-        {activeTab === 'tge' && tgeContent}
-        {activeTab === 'history' && historyContent}
-        {activeTab === 'logs' && logsContent}
+        {activeTab === 'guides' && (
+          <ExecutionGuidesContent guides={guides} riskInfo={riskInfo} />
+        )}
+        {activeTab === 'tge' && (
+          <TGEContent tgeAlerts={tgeAlerts} tgeStatus={null} isMobile={isMobile} />
+        )}
+        {activeTab === 'history' && (
+          <HistoryContent historyItems={historyItems} isMobile={isMobile} />
+        )}
+        {activeTab === 'logs' && (
+          <LogsContent logs={logs} isMobile={isMobile} />
+        )}
       </div>
     </Card>
   );

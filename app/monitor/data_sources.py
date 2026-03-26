@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -15,6 +16,10 @@ CMC_BASE = "https://api.coinmarketcap.com/data-api/v3"
 ADDRESS_PATTERN = re.compile(r"(0x[a-fA-F0-9]{40})")
 CHAIN_HINT_PATTERN = re.compile(r"\b(ethereum|erc20|arbitrum|optimism|polygon|solana|bsc|binance smart chain|base|linea|avax|tron)\b", re.IGNORECASE)
 TGE_KEYWORDS = ["tge", "launchpad", "launchpool", "token generation event", "ido", "ieo", "airdrop", "claim"]
+
+# CMC 맵 캐시 (15분 TTL)
+_cmc_map_cache: Dict[str, Any] = {"data": [], "ts": 0.0}
+CMC_CACHE_TTL = 900  # 15분
 
 
 @dataclass
@@ -76,11 +81,12 @@ def _detect_tge(text: str) -> bool:
   return any(keyword in lower for keyword in TGE_KEYWORDS)
 
 
-def fetch_upbit_notice_analysis(url: str) -> NoticeAnalysis:
+async def fetch_upbit_notice_analysis(url: str) -> NoticeAnalysis:
+  """비동기로 업비트 공지사항을 분석합니다."""
   if not url.startswith("http"):
     url = f"{UPBIT_BASE}{url}"
-  with httpx.Client(timeout=10.0) as client:
-    response = client.get(url)
+  async with httpx.AsyncClient(timeout=10.0) as client:
+    response = await client.get(url)
     response.raise_for_status()
   soup = BeautifulSoup(response.text, "lxml")
   title_el = soup.select_one(".tit") or soup.select_one(".tit_wrap .tit")
@@ -103,10 +109,11 @@ def fetch_upbit_notice_analysis(url: str) -> NoticeAnalysis:
   )
 
 
-def _cmc_get(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _cmc_get(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+  """비동기 CMC API 호출"""
   url = f"{CMC_BASE}{path}"
-  with httpx.Client(timeout=10.0) as client:
-    response = client.get(url, params=params)
+  async with httpx.AsyncClient(timeout=15.0) as client:
+    response = await client.get(url, params=params)
     response.raise_for_status()
   data = response.json()
   if isinstance(data, dict) and data.get("status", {}).get("error_code"):
@@ -114,17 +121,32 @@ def _cmc_get(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, An
   return data
 
 
-def cmc_lookup_id(slug_or_symbol: str) -> Optional[int]:
+async def _ensure_cmc_map() -> List[Dict[str, Any]]:
+  """CMC 맵을 캐시하거나 갱신합니다 (15분 TTL)."""
+  global _cmc_map_cache
+  now = time.time()
+  if _cmc_map_cache["data"] and (now - _cmc_map_cache["ts"]) < CMC_CACHE_TTL:
+    return _cmc_map_cache["data"]
+
+  data = await _cmc_get("/map/all", params={"listing_status": "active", "start": 1, "limit": 10000})
+  entries = data.get("data", {}).get("cryptoCurrencyMap", [])
+  _cmc_map_cache = {"data": entries, "ts": now}
+  return entries
+
+
+async def cmc_lookup_id(slug_or_symbol: str) -> Optional[int]:
+  """CMC에서 심볼/슬러그로 ID를 조회합니다 (캐시 사용)."""
   slug = slug_or_symbol.lower()
-  data = _cmc_get("/map/all", params={"listing_status": "active", "start": 1, "limit": 10000})
-  for entry in data.get("data", {}).get("cryptoCurrencyMap", []):
+  entries = await _ensure_cmc_map()
+  for entry in entries:
     if entry.get("slug") == slug or entry.get("symbol", "").lower() == slug:
       return entry.get("id")
   return None
 
 
-def cmc_fetch_market_pairs(asset_id: int, limit: int = 50) -> List[Dict[str, Any]]:
-  data = _cmc_get("/cryptocurrency/market-pairs/latest", params={"id": asset_id, "start": 1, "limit": limit})
+async def cmc_fetch_market_pairs(asset_id: int, limit: int = 50) -> List[Dict[str, Any]]:
+  """CMC에서 마켓 페어 목록을 조회합니다."""
+  data = await _cmc_get("/cryptocurrency/market-pairs/latest", params={"id": asset_id, "start": 1, "limit": limit})
   pairs = []
   for pair in data.get("data", {}).get("marketPairs", []):
     pairs.append({
@@ -140,6 +162,7 @@ def cmc_fetch_market_pairs(asset_id: int, limit: int = 50) -> List[Dict[str, Any
 
 
 def summarise_premiums(pairs: List[Dict[str, Any]], reference_quote: str = "USDT") -> Dict[str, Any]:
+  """마켓 페어들의 프리미엄을 계산합니다."""
   ref_prices = [p["price"] for p in pairs if p["price"] and p.get("quote") == reference_quote and (p.get("category") == "spot")]
   reference = sum(ref_prices) / len(ref_prices) if ref_prices else None
   premiums = []

@@ -158,13 +158,31 @@ def predict(f):
 
 
 def patch_configs(symbol, pred, pipeline_path='config/pipeline.yaml', settings_path='config/settings.yaml'):
+  import os
   import yaml
-  p = yaml.safe_load(open(pipeline_path))
-  s = {'dry_run': True, 'general': {'market': f'KRW-{symbol}'}}
+
+  # 파이프라인 설정 로드 (없으면 기본값)
+  try:
+    with open(pipeline_path, 'r', encoding='utf-8') as f:
+      p = yaml.safe_load(f) or {}
+  except FileNotFoundError:
+    p = {'symbol': symbol, 'route': 'CEX_TO_CEX'}
+  except Exception:
+    p = {}
+
+  # 설정 업데이트
   p['symbol'] = symbol
   p['route'] = pred['route']
   p['bridge'] = pred['bridge']
   p['summary'] = pred.get('summary', {})
-  yaml.safe_dump(p, open(pipeline_path, 'w'))
-  yaml.safe_dump(s, open(settings_path, 'w'))
+
+  s = {'dry_run': True, 'general': {'market': f'KRW-{symbol}'}}
+
+  # 설정 파일 저장 (디렉토리 생성 포함)
+  os.makedirs(os.path.dirname(pipeline_path) or '.', exist_ok=True)
+  with open(pipeline_path, 'w', encoding='utf-8') as f:
+    yaml.safe_dump(p, f, allow_unicode=True)
+  with open(settings_path, 'w', encoding='utf-8') as f:
+    yaml.safe_dump(s, f, allow_unicode=True)
+
   return p, s

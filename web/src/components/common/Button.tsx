@@ -1,54 +1,60 @@
 import React from 'react';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'default' | 'danger';
+  variant?: 'primary' | 'default' | 'danger' | 'success' | 'warning';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   children: React.ReactNode;
+  icon?: string;
+  loading?: boolean;
 }
 
 /**
  * Button component with consistent styling
+ * Uses DaisyUI button component with Font Awesome icons
  */
 export const Button: React.FC<ButtonProps> = ({
   variant = 'default',
+  size = 'md',
   children,
-  style,
+  className = '',
+  icon,
+  loading = false,
   ...props
 }) => {
-  const getVariantStyles = () => {
+  const getVariantClass = () => {
     switch (variant) {
       case 'primary':
-        return {
-          background: '#111827',
-          color: '#fff',
-        };
+        return 'btn-primary';
       case 'danger':
-        return {
-          background: '#ef4444',
-          color: '#fff',
-        };
+        return 'btn-error';
+      case 'success':
+        return 'btn-success';
+      case 'warning':
+        return 'btn-warning';
       default:
-        return {
-          background: '#fff',
-          color: '#111',
-        };
+        return 'btn-ghost border border-base-300';
     }
   };
 
-  const variantStyles = getVariantStyles();
+  const getSizeClass = () => {
+    switch (size) {
+      case 'xs':
+        return 'btn-xs';
+      case 'sm':
+        return 'btn-sm';
+      case 'lg':
+        return 'btn-lg';
+      default:
+        return 'btn-md';
+    }
+  };
 
   return (
     <button
-      style={{
-        padding: '10px 14px',
-        borderRadius: 12,
-        border: '1px solid #e5e7eb',
-        cursor: props.disabled ? 'not-allowed' : 'pointer',
-        opacity: props.disabled ? 0.6 : 1,
-        ...variantStyles,
-        ...style,
-      }}
+      className={`btn ${getVariantClass()} ${getSizeClass()} ${loading ? 'loading' : ''} ${className}`}
       {...props}
     >
+      {!loading && icon && <i className={icon} />}
       {children}
     </button>
   );
